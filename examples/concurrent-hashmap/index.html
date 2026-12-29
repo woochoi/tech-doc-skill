@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>ConcurrentHashMap 카드뉴스</title>
+<meta name="claude:search" content="ConcurrentHashMap이 멀티 스레드에서 안전하고 빠른 이유를 사물함 비유와 실측 결과로 설명하는 한국어 카드뉴스 10장. 좌우로 넘기며 읽는다. 파란 사물함 그림과 주황색 자물쇠가 나오는 발표용 슬라이드, Java 동시성 입문 자료.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{--blue:#2447e6;--deep:#142a96;--sky:#dfe6ff;--hot:#ff5a36;--ink:#11152b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;color-scheme:light;background:#c3cffc;color:var(--ink);font-family:"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;word-break:keep-all}
+main{display:flex;gap:20px;overflow-x:auto;scroll-snap-type:x mandatory;padding:16px max(16px,calc(50vw - var(--w)/2));--w:min(calc(100vw - 32px),calc((100vh - 100px)*.8),1080px)}
+.card{flex:none;width:var(--w);aspect-ratio:4/5;scroll-snap-align:center;container-type:inline-size;background:#fff;overflow:hidden}
+.in{height:100%;padding:7cqw;display:flex;flex-direction:column;gap:3.4cqw;font-size:3.9cqw;line-height:1.5}
+.in>*{flex-shrink:0}.blue{background:var(--blue);color:#fff}.sky{background:var(--sky)}
+h1,h2,p,pre,ul,ol,table{margin:0}h1,h2{text-wrap:balance}
+h1{font-size:10.4cqw;line-height:1.13;font-weight:800;letter-spacing:-.03em}
+h2{font-size:7.4cqw;line-height:1.2;font-weight:800;letter-spacing:-.025em}
+small{margin-top:auto;font-size:2.8cqw;line-height:1.45;opacity:.85}
+a{color:inherit}ul,ol{padding-left:1.2em}li+li{margin-top:1.4cqw}
+svg{width:100%;height:auto;display:block}svg text{font-family:inherit;font-weight:700}
+code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.9em}
+pre{font:3cqw/1.55 ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:var(--ink);color:#fff;padding:3cqw;overflow-x:auto}
+pre code{font-size:1em}
+table{width:100%;border-collapse:collapse;font-size:3.3cqw;line-height:1.35}
+th,td{text-align:left;padding:2.7cqw 1.4cqw;border-bottom:.3cqw solid #11152b33;vertical-align:top}th{font-weight:800}
+.me{background:var(--blue);color:#fff}
+.bar{display:grid;grid-template-columns:1fr auto;align-items:baseline}.bar i{order:3;grid-column:1/-1;height:3.8cqw;background:#9fb1f7}.bar b{font-size:4.6cqw}.bar.on i{background:var(--hot)}
+.box{background:var(--sky);padding:3cqw 3.6cqw}
+.lab{font-weight:800}.bad{color:#c9300f}.good{color:var(--blue)}
+nav{display:flex;justify-content:center;align-items:center;gap:16px;height:56px}
+nav button{font:700 16px/1 inherit;font-family:inherit;min-width:88px;height:44px;border:0;background:var(--ink);color:#fff;cursor:pointer}
+nav button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}nav button:disabled{opacity:.35}
+</style></head><body>
+<main id="deck" tabindex="0" aria-label="카드뉴스">
+
+<section class="card blue"><div class="in">
+<h1>HashMap에<br>1만 개를 넣었는데 왜 29,839개가 나올까?</h1>
+<p>ConcurrentHashMap이 안전하면서도 빠른 이유</p>
+<svg data-lockers="cover" viewBox="0 0 860 560" style="margin-top:auto" role="img" aria-label="칸마다 자물쇠가 따로 달린 사물함"></svg>
+</div></section>
+
+<section class="card"><div class="in">
+<h2>이런 분을 위한 카드입니다</h2>
+<ul><li>"멀티 스레드면 ConcurrentHashMap"이라고 외워서 써온 분</li><li>Hashtable과 무엇이 다른지 설명하려면 막히는 분</li></ul>
+<p>스레드는 동시에 일하는 일꾼입니다. 10명이 같은 키 1만 개를 넣으면 결과도 1만 개여야 합니다.</p>
+<div class="bar"><span>HashMap</span><i style="width:100%"></i><b>29,839개</b></div>
+<div class="bar on"><span>ConcurrentHashMap</span><i style="width:33.5%"></i><b>10,000개</b></div>
+<p>HashMap은 여럿이 동시에 고쳐도 막지 않습니다. 그래서 담긴 데이터와 개수(size)가 어긋납니다.</p>
+<p><b>읽고 나면</b> ConcurrentHashMap이 이 문제를 어떻게 막는지 설명할 수 있습니다.</p>
+<small>직접 실행: Temurin JDK 21, 스레드 10개. HashMap은 5회 실행에서 11,125~29,839개로 매번 달랐습니다.</small>
+</div></section>
+
+<section class="card sky"><div class="in">
+<h2>건물 문을 잠글까, 사물함 한 칸만 잠글까</h2>
+<svg data-lockers="compare" viewBox="0 0 860 590" role="img" aria-label="왼쪽은 문 하나로 전체를 잠근 Hashtable, 오른쪽은 한 칸만 잠근 ConcurrentHashMap"></svg>
+<p>비유하면 <b>Hashtable</b>은 한 명이 들어가면 건물 문을 잠급니다. <b>ConcurrentHashMap</b>은 지금 쓰는 칸만 잠급니다.</p>
+<p>다른 칸을 쓰는 사람은 기다릴 필요가 없습니다. 이 '칸'을 버킷(bucket)이라고 부릅니다.</p>
+</div></section>
+
+<section class="card"><div class="in">
+<h2>세 가지 Map, 무엇이 다를까</h2>
+<table><thead><tr><th></th><th>HashMap</th><th>Hashtable</th><th class="me">Concurrent<wbr>HashMap</th></tr></thead><tbody>
+<tr><th>여러 스레드</th><td>위험</td><td>안전</td><td class="me">안전</td></tr>
+<tr><th>쓰기 잠금</th><td>없음</td><td>맵 전체</td><td class="me">버킷 하나</td></tr>
+<tr><th>읽기 잠금</th><td>없음</td><td>맵 전체</td><td class="me">없음</td></tr>
+<tr><th>null 키·값</th><td>허용</td><td>예외 발생</td><td class="me">예외 발생</td></tr>
+<tr><th>등장</th><td>Java 1.2</td><td>Java 1.0</td><td class="me">Java 5</td></tr></tbody></table>
+<p class="box">한 스레드만 쓰면 HashMap, 여러 스레드가 함께 고치면 ConcurrentHashMap이 기본 선택입니다.</p>
+<small>비교 항목 참고: <a href="https://parkmuhyeun.github.io/woowacourse/2023-09-09-Concurrent-Hashmap/">박무현, ConcurrentHashMap에 대해 알아보자</a></small>
+</div></section>
+
+<section class="card"><div class="in">
+<h2>빈 칸에 넣을 때는 잠그지 않습니다</h2>
+<p><b>CAS</b>(Compare And Swap)는 "내가 본 값 그대로면 바꾸고, 아니면 다시 시도"하는 방법입니다. CPU가 비교와 교체를 한 번에 끝냅니다.</p>
+<svg data-lockers="cas" viewBox="0 0 860 330" role="img" aria-label="빈 칸에 두 스레드가 동시에 넣으면 하나만 성공하고 다른 하나는 다시 시도한다"></svg>
+<pre><code>if (casTabAt(tab, i, null, newNode))
+    break;  // 비어 있었다면 넣고 끝</code></pre>
+<p>이 코드는 칸이 아직 <code>null</code>일 때만 넣는다는 뜻입니다. 잠금을 얻고 푸는 비용이 없습니다.</p>
+<small>OpenJDK 21 <a href="https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/java/util/concurrent/ConcurrentHashMap.java">putVal()</a>을 줄여 옮긴 코드</small>
+</div></section>
+
+<section class="card"><div class="in">
+<h2>이미 찬 칸이면 그 칸의 첫 노드만 잠급니다</h2>
+<svg data-lockers="chain" viewBox="0 0 860 270" role="img" aria-label="버킷의 첫 노드에 자물쇠가 걸리고 뒤로 노드가 이어진다"></svg>
+<p>서로 다른 키가 같은 칸에 배정되는 일을 <b>해시 충돌</b>이라고 합니다. 이때는 노드(키와 값 한 쌍)를 줄줄이 연결합니다.</p>
+<pre><code>synchronized (f) { // f = 칸의 첫 노드
+    // 같은 키면 값 교체, 없으면 뒤에 연결
+}</code></pre>
+<p><code>synchronized</code>는 한 번에 한 스레드만 들여보내는 잠금입니다. 옆 칸은 영향을 받지 않습니다.</p>
+<small>'Entry마다 락'이라는 설명도 흔하지만, <a href="https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/java/util/concurrent/ConcurrentHashMap.java">OpenJDK 소스 주석</a>은 버킷의 첫 노드를 락으로 쓴다고 설명합니다. Java 8 이후 구조 기준입니다.</small>
+</div></section>
+
+<section class="card blue"><div class="in">
+<h2>읽을 때는 아예 기다리지 않습니다</h2>
+<svg data-lockers="read" viewBox="0 0 860 390" role="img" aria-label="한 칸이 잠겨 있어도 여러 스레드가 읽는다"></svg>
+<p><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html">공식 문서</a>는 읽기 작업이 잠금을 쓰지 않으며, <code>put</code>이나 <code>remove</code>와 겹쳐 실행될 수 있다고 설명합니다.</p>
+<p>노드의 값은 <code>volatile</code>입니다. 한 스레드가 쓴 최신 값을 다른 스레드도 보게 하는 표시라서, 잠그지 않고도 읽을 수 있습니다.</p>
+<p><b>우리 상황에 적용하면</b> 조회가 많은 캐시나 세션 저장소에 잘 맞습니다.</p>
+</div></section>
+
+<section class="card"><div class="in">
+<h2>10개 스레드로 재보니 약 6.7배 빨랐습니다</h2>
+<div class="bar"><span>synchronizedMap</span><i style="width:100%"></i><b>589ms</b></div>
+<div class="bar"><span>Hashtable</span><i style="width:98.1%"></i><b>578ms</b></div>
+<div class="bar on"><span>ConcurrentHashMap</span><i style="width:14.6%"></i><b>86ms</b></div>
+<p>짧을수록 빠릅니다. 앞의 둘은 맵 전체를 잠가 10명이 한 줄로 서고, ConcurrentHashMap은 대부분 서로 다른 칸에서 일합니다.</p>
+<small>직접 실행: 스레드마다 무작위 키 20만 번 put+get, 예열 3회 뒤 5회의 중앙값. JDK 21, Apple M5 Pro. 정밀 벤치마크(JMH)가 아니므로 배수는 환경마다 달라집니다. <a href="https://parkmuhyeun.github.io/woowacourse/2023-09-09-Concurrent-Hashmap/">원문 글</a>의 5회 측정에서도 매번 가장 빨랐습니다.</small>
+</div></section>
+
+<section class="card sky"><div class="in">
+<h2>바꿔 끼웠다고 끝이 아닙니다</h2>
+<p>10개 스레드가 조회 수를 1만 번씩 올렸습니다. 정답은 100,000입니다.</p>
+<p class="lab bad">나쁜 예: 15,582</p>
+<pre><code>map.put("view", map.get("view") + 1);</code></pre>
+<p><code>get</code>과 <code>put</code>은 각각 안전하지만 그 사이에 다른 스레드가 끼어듭니다. 그래서 증가분이 사라집니다.</p>
+<p class="lab good">좋은 예: 100,000</p>
+<pre><code>map.merge("view", 1, Integer::sum);</code></pre>
+<p><code>merge</code>는 읽고 더하고 쓰는 일을 한 덩어리로 처리합니다. 중간에 아무도 끼어들지 못합니다.</p>
+<small>직접 실행: JDK 21. 나쁜 예는 5회 실행에서 15,582~27,896, 좋은 예는 5회 모두 100,000. <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html">merge의 원자성은 공식 문서</a>에 있습니다.</small>
+</div></section>
+
+<section class="card blue"><div class="in">
+<h2>정리하면</h2>
+<ul><li>빈 칸은 CAS로, 찬 칸은 첫 노드만 잠그고 씁니다.</li><li>읽기는 잠그지 않습니다.</li><li>읽고 고쳐 쓰는 일은 <code>merge</code>처럼 한 번에 처리하는 메서드에 맡깁니다.</li></ul>
+<h2 style="margin-top:3cqw">오늘 바로 할 수 있는 것</h2>
+<p>우리 코드에서 ConcurrentHashMap을 검색해 보세요. <code>get</code> 다음에 <code>put</code>이 이어지는 곳을 딱 하나만 찾으면 됩니다.</p>
+<p>찾았다면 <code>merge</code>, <code>compute</code>, <code>computeIfAbsent</code> 중 무엇으로 바꿀지 이야기해 봅시다.</p>
+<small>이 카드는 <a href="https://parkmuhyeun.github.io/woowacourse/2023-09-09-Concurrent-Hashmap/">박무현 님의 글</a>을 바탕으로 공식 문서와 소스를 확인하고 직접 실행한 결과를 더해 만들었습니다.</small>
+</div></section>
+</main>
+<nav><button id="prev">이전</button><span id="pos" aria-live="polite">1 / 10</span><button id="next">다음</button></nav>
+<script>{
+const R=(x,y,w,h,f,o='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" ${o}/>`
+const T=(x,y,s,f='#11152b',z=28,a='middle')=>`<text x="${x}" y="${y}" fill="${f}" font-size="${z}" text-anchor="${a}">${s}</text>`
+const lock=(x,y,s=1,c='#ff5a36')=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M-17 0v-16a17 17 0 0 1 34 0V0" fill="none" stroke="${c}" stroke-width="9"/>${R(-29,-2,58,46,c,'rx="6"')}<circle cy="17" r="6" fill="#fff"/>${R(-3,18,6,14,'#fff')}</g>`
+const locker=(x,y,w,h,c='#5c7af5')=>R(x,y,w,h,c)+R(x+w-10,y,10,h,'#142a96','opacity=".35"')+[0,1,2].map(i=>R(x+w*.25,y+18+i*13,w*.45,5,'#142a96','opacity=".6"')).join('')
+const man=(x,y,c,s=1)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="${c}"><circle cy="-62" r="21"/><path d="M-32 0v-8a32 32 0 0 1 64 0v8z"/></g>`
+const node=(x,y,s,c)=>R(x,y,170,90,c)+T(x+85,y+55,s,'#fff',28)
+const arrow=(x,y,x2,y2,c)=>{const a=Math.atan2(y2-y,x2-x)*180/Math.PI;return `<path d="M${x} ${y}L${x2} ${y2}" stroke="${c}" stroke-width="7"/><path d="M-20 -14L4 0L-20 14z" fill="${c}" transform="translate(${x2} ${y2}) rotate(${a})"/>`}
+const draw={
+cover(){let s=R(0,540,860,20,'#142a96');for(let r=0;r<2;r++)for(let i=0;i<6;i++){const on=(r==0&&i==1)||(r==1&&i==4);s+=locker(i*144,r*270,136,262,on?'#fff':'#5c7af5');if(on)s+=lock(i*144+66,r*270+130,1.3)}return s},
+compare(){let s='';for(const [ox,n] of [[0,'Hashtable'],[450,'ConcurrentHashMap']]){for(let r=0;r<2;r++)for(let i=0;i<4;i++)s+=locker(ox+15+i*96,30+r*180,90,172,ox&&r==0&&i==1?'#fff':'#5c7af5');s+=T(ox+205,570,n,'#11152b',36)}
+s+=R(0,10,410,390,'#142a96','opacity=".72"')+lock(205,190,2.3)+lock(450+154,130,1)
+s+=man(90,510,'#ff5a36',1.1)+man(205,510,'#8b9ad8',1.1)+man(320,510,'#8b9ad8',1.1)+[0,1,2].map(i=>man(540+i*115,510,'#ff5a36',1.1)).join('');return s},
+cas(){return locker(345,20,170,290,'#dfe6ff')+T(425,190,'null','#142a96',36)+man(90,200,'#ff5a36',1.3)+man(770,200,'#8b9ad8',1.3)+arrow(160,150,325,150,'#ff5a36')+arrow(700,150,535,150,'#8b9ad8')+T(90,255,'스레드 A')+T(770,255,'스레드 B')+T(90,297,'성공','#c9300f',32)+T(770,297,'다시 시도','#4b578f',32)},
+chain(){return R(0,50,130,190,'#dfe6ff')+T(65,155,'3번 칸')+arrow(135,145,185,145,'#11152b')+node(200,100,'첫 노드','#ff5a36')+lock(285,58,1)+arrow(375,145,435,145,'#11152b')+node(450,100,'노드','#2447e6')+arrow(625,145,675,145,'#11152b')+node(690,100,'새 노드','#5c7af5')+T(285,232,'여기만 잠금','#c9300f',28)},
+read(){let s='';for(let i=0;i<6;i++)s+=locker(i*144,0,136,210,i==2?'#fff':'#5c7af5');s+=lock(354,105,1.2);for(const i of [0,1,2,3,4,5])s+=man(i*144+66,340,i==2?'#ff5a36':'#fff',1);return s+T(354,380,'쓰는 중','#fff',28)+T(66,380,'읽는 중','#fff',28)+T(642,380,'읽는 중','#fff',28)}
+}
+document.querySelectorAll('[data-lockers]').forEach(e=>e.innerHTML=draw[e.dataset.lockers]())
+const deck=document.getElementById('deck'),cards=[...deck.children],prev=document.getElementById('prev'),next=document.getElementById('next'),pos=document.getElementById('pos');let n=0
+const show=()=>{pos.textContent=`${n+1} / ${cards.length}`;prev.disabled=n==0;next.disabled=n==cards.length-1}
+const go=d=>{const k=Math.max(0,Math.min(cards.length-1,n+d));cards[k].scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',inline:'center',block:'nearest'})}
+prev.onclick=()=>go(-1);next.onclick=()=>go(1)
+addEventListener('keydown',e=>{if(e.key=='ArrowRight'||e.key=='ArrowLeft'){e.preventDefault();go(e.key=='ArrowRight'?1:-1)}})
+deck.addEventListener('scroll',()=>{const m=deck.scrollLeft+deck.clientWidth/2;n=cards.reduce((b,c,i)=>Math.abs(c.offsetLeft+c.offsetWidth/2-m)<Math.abs(cards[b].offsetLeft+cards[b].offsetWidth/2-m)?i:b,0);show()},{passive:true})
+show()
+}</script></body></html>
